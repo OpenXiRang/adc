@@ -1,0 +1,61 @@
+ip: adc
+contract: { aw: 8, dw: 32 }
+base: 0x10025000
+size: 0x100
+regs:
+  - name: cr
+    offset: 0x00
+    desc: ADC control (bit0 ADON, bit1 SWSTART, bit2 CONT)
+    fields:
+      - { name: en, bits: "0:0", sw: rw, hw: r, reset: 0 }
+      - { name: start, bits: "1:1", sw: rw, hw: r, swmod: true, reset: 0 }
+      - { name: cont, bits: "2:2", sw: rw, hw: r, reset: 0 }
+  - name: chsel
+    offset: 0x04
+    desc: Active channel index (0..channels-1, or 7 internal temp)
+    fields: [{ name: val, bits: "7:0", sw: rw, hw: r, reset: 0 }]
+  - name: smpr
+    offset: 0x08
+    desc: Sample duration in cycles (0 -> 1 cycle)
+    fields: [{ name: val, bits: "3:0", sw: rw, hw: r, reset: 1 }]
+  - name: dr
+    offset: 0x0C
+    desc: Latest 12-bit conversion result
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: awd_lo
+    offset: 0x10
+    desc: Analog watchdog lower threshold
+    fields: [{ name: val, bits: "11:0", sw: rw, hw: r, reset: 0 }]
+  - name: awd_hi
+    offset: 0x14
+    desc: Analog watchdog upper threshold
+    fields: [{ name: val, bits: "11:0", sw: rw, hw: r, reset: 4095 }]
+  - name: isr
+    offset: 0x18
+    desc: Interrupt status (bit0 EOC, bit1 AWD)
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: ier
+    offset: 0x1C
+    desc: Interrupt enable (bit0 EOCIE, bit1 AWDIE)
+    fields: [{ name: val, bits: "1:0", sw: rw, hw: r, reset: 0 }]
+  - name: icr
+    offset: 0x20
+    desc: Interrupt status clear W1C
+    fields: [{ name: val, bits: "1:0", sw: w, hw: na, swmod: true, wrdata: true, reset: 0 }]
+  - name: temp_cal
+    offset: 0x24
+    desc: Internal calibrated sensor reference (12-bit mV)
+    feature: tempSensor
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: arch_id
+    offset: 0xF4
+    desc: Architecture identifier
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: cap
+    offset: 0xF8
+    desc: Hardware capability mask
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: version
+    offset: 0xFC
+    desc: IP version identifier
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]

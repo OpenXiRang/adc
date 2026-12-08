@@ -1,0 +1,61 @@
+name: adc
+version: 0.1.0
+spec: '0.3'
+kind: ip
+lang: bsv
+identity:
+  slug: adc-xirang-bsv
+  display_name: 12-bit Multi-Channel SAR ADC
+  summary: Multi-channel 12-bit SAR ADC with sample timer, analog watchdog thresholds, and optional temperature sensor.
+  category: analog
+  subcategories:
+  - adc
+  ip_family: adc
+  integration_profile:
+  - apb4-slave
+  maturity: simulated
+contract:
+  version: 1
+  ctrl:
+    shape: flat
+    aw: 8
+    dw: 32
+  irq:
+  - name: irq
+    kind: level
+params:
+  channels:
+    type: int
+    default: 4
+    range:
+    - 2
+    - 8
+    desc: Number of external 12-bit analog input channels
+features:
+  tempSensor:
+    type: bool
+    default: true
+    desc: Enable internal calibrated temperature channel on channel select 7
+test:
+  extra:
+  - channels: 8
+    tempSensor: true
+  - channels: 2
+    tempSensor: false
+emit:
+- kind: bsv
+  package: Adc
+  module: mkAdc
+  config_type: AdcCfg
+  interface: AdcIfc
+  ctrl: regs
+  pins:
+  - name: pins
+    type: AdcPins
+    targs:
+    - channels
+- kind: verilog-flat
+  bus: apb4
+deps:
+  hwcore: ^0.1
+  amba: ^0.1

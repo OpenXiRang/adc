@@ -2,7 +2,7 @@ name: adc
 version: 0.1.0
 spec: '0.3'
 kind: ip
-lang: bsv
+lang: bh
 identity:
   slug: adc-xirang-bsv
   display_name: 12-bit Multi-Channel SAR ADC

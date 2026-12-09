@@ -1,0 +1,99 @@
+package Adc(
+  AdcCfg(..),
+  AdcPins(..),
+  AdcIfc(..),
+  mkAdc
+) where
+
+import qualified Vector
+import qualified List
+import ConfigReg
+import RegIf
+import AdcRegs
+
+struct AdcCfg =
+  tempSensor :: Bool
+
+interface (AdcPins :: # -> *) channels =
+  chIn :: Bit (TMul channels 12) -> Action {-# always_ready, always_enabled, prefix = "", arg_names = [ain] #-}
+
+interface (AdcIfc :: # -> # -> # -> *) aw dw channels =
+  regs :: RegIf aw dw
+  pins :: AdcPins channels
+  irq  :: Bool {-# always_ready #-}
+
+selectCh :: Vector.Vector channels (Bit 12) -> Bit 32 -> Bit 12
+selectCh chVec sel =
+  let nCh :: Integer = valueOf channels
+  in List.foldr (\ i acc -> if sel == fromInteger i then (Vector.!!) chVec i else acc) 0 (List.upto 0 (nCh - 1))
+
+mkCRegPair :: (IsModule m c, Bits a sa) => a -> m (Reg a, Reg a)
+mkCRegPair v = do
+  arr :: Array (Reg a) <- mkCReg 2 v
+  return (primSelectFn noPosition arr 0, primSelectFn noPosition arr 1)
+
+mkAdc :: (IsModule m c, Mul (TDiv dw 8) 8 dw, Add _a 8 aw,
+          Add _w0 1 dw, Add _w1 2 dw, Add _w2 4 dw, Add _w3 8 dw, Add _w4 12 dw, Add _w5 32 dw,
+          Add _idx (TLog channels) 32) =>
+         AdcCfg -> m (AdcIfc aw dw channels)
+mkAdc cfg =
+  module
+    r :: AdcRegsIfc aw dw <- liftModule (mkAdcRegs (AdcRegsCfg { tempSensor = cfg.tempSensor }))
+
+    let nCh :: Integer = valueOf channels
+        nc16 :: Bit 16 = fromInteger nCh
+
+    ainW :: Wire (Bit (TMul channels 12)) <- mkDWire 0
+    drR   :: Reg (Bit 12) <- mkConfigReg 0
+    cntR  :: Reg (Bit 4)  <- mkConfigReg 0
+    busyR :: Reg Bool     <- mkConfigReg False
+    (isr0, isr1)       <- mkCRegPair (0 :: Bit 2)
+    (startP0, startP1) <- mkCRegPair False
+
+    let chVec     :: Vector.Vector channels (Bit 12) = unpack ainW
+        chSample  :: Bit 12 = selectCh chVec (zeroExtend r.chsel)
+        sampleVal :: Bit 12 = if cfg.tempSensor && r.chsel == 7 then 2980 else chSample
+        effSmpr   :: Bit 4  = if r.smpr == 0 then 1 else r.smpr
+        ps        :: AdcPins channels =
+          interface AdcPins
+            chIn v = ainW := v
+
+    rules
+      {-# ASSERT fire when enabled #-}
+      {-# ASSERT no implicit conditions #-}
+      "drive_regs": when True ==> action
+        r.arch_id_in 0x0600005B
+        r.cap_in ((0 :: Bit 15) ++ pack cfg.tempSensor ++ nc16)
+        r.version_in 0x00010000
+        r.dr_in (zeroExtend drR)
+        r.isr_in (zeroExtend (readReg isr0))
+        r.temp_cal_in (if cfg.tempSensor then 2980 else 0)
+
+      "step_adc": when True ==> action
+        if r.cr_en == 0 then action
+          busyR := False
+          cntR  := 0
+        else if busyR then
+          if cntR + 1 >= effSmpr then action
+            let outOfRange :: Bool = sampleVal < r.awd_lo || sampleVal > r.awd_hi
+                setIrq :: Bit 2 = if outOfRange then 0x3 else 0x1
+            drR   := sampleVal
+            cntR  := 0
+            busyR := (r.cr_cont == 1)
+            isr0  := readReg isr0 | setIrq
+          else
+            cntR := cntR + 1
+        else if (startP0 && r.cr_start == 1) || r.cr_cont == 1 then action
+          startP0 := False
+          busyR   := True
+          cntR    := 0
+        else noAction
+
+      "catch_sw": when True ==> action
+        if r.icr_wr then isr1 := readReg isr1 & invert r.icr_wr_val else noAction
+        if r.cr_start_wr then startP1 := True else noAction
+
+    interface
+      regs = r.regs
+      pins = ps
+      irq  = (readReg isr0 & r.ier) /= 0
